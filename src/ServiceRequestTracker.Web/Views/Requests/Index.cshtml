@@ -1,0 +1,171 @@
+@using ServiceRequestTracker.Web.ViewModels
+@model RequestListViewModel
+
+@{
+    ViewData["Title"] = "Service requests";
+    var q = Model.Query;
+    var statuses = new[] { "Open", "In Progress", "Resolved", "Closed" };
+}
+
+@functions {
+    // Keeps the current filters in the pagination links
+    Dictionary<string, string> RouteFor(RequestQuery q, int page)
+    {
+        var d = new Dictionary<string, string> { ["sort"] = q.Sort, ["page"] = page.ToString() };
+        if (!string.IsNullOrWhiteSpace(q.Search)) d["search"] = q.Search!;
+        if (!string.IsNullOrWhiteSpace(q.Status)) d["status"] = q.Status!;
+        if (q.CategoryId.HasValue) d["categoryId"] = q.CategoryId.Value.ToString();
+        if (!string.IsNullOrWhiteSpace(q.Priority)) d["priority"] = q.Priority!;
+        return d;
+    }
+
+    string StatusBadge(string status) => status switch
+    {
+        "Open" => "bg-primary",
+        "In Progress" => "bg-warning text-dark",
+        "Resolved" => "bg-success",
+        _ => "bg-secondary"
+    };
+
+    string PriorityBadge(string priority) => priority switch
+    {
+        "High" => "bg-danger",
+        "Medium" => "bg-info text-dark",
+        _ => "bg-light text-dark border"
+    };
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Service requests</h1>
+    <a asp-action="Create" class="btn btn-primary">New request</a>
+</div>
+
+@if (TempData["Success"] is string successMessage)
+{
+    <div class="alert alert-success">@successMessage</div>
+}
+
+<!-- Summary bar -->
+<div class="row g-2 mb-4">
+    @foreach (var s in statuses)
+    {
+        <div class="col-6 col-md-3">
+            <a asp-action="Index" asp-route-status="@s" class="text-decoration-none text-body">
+                <div class="card text-center @(q.Status == s ? "border-primary" : "")">
+                    <div class="card-body py-2">
+                        <div class="fs-3 fw-bold">@Model.StatusCounts[s]</div>
+                        <div class="text-muted">@s</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+    }
+</div>
+
+<!-- Search and filters -->
+<form asp-action="Index" method="get" class="row g-2 mb-3">
+    <div class="col-md-3">
+        <input name="search" value="@q.Search" class="form-control" placeholder="Search title, code or requester" />
+    </div>
+    <div class="col-md-2">
+        <select name="status" class="form-select">
+            <option value="" selected="@string.IsNullOrEmpty(q.Status)">All statuses</option>
+            @foreach (var s in statuses)
+            {
+                <option value="@s" selected="@(q.Status == s)">@s</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select name="categoryId" class="form-select">
+            <option value="" selected="@(!q.CategoryId.HasValue)">All categories</option>
+            @foreach (var c in Model.Categories)
+            {
+                <option value="@c.CategoryId" selected="@(q.CategoryId == c.CategoryId)">@c.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select name="priority" class="form-select">
+            <option value="" selected="@string.IsNullOrEmpty(q.Priority)">All priorities</option>
+            @foreach (var p in new[] { "High", "Medium", "Low" })
+            {
+                <option value="@p" selected="@(q.Priority == p)">@p</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select name="sort" class="form-select">
+            <option value="newest" selected="@(q.Sort == "newest")">Newest first</option>
+            <option value="oldest" selected="@(q.Sort == "oldest")">Oldest first</option>
+            <option value="priority" selected="@(q.Sort == "priority")">Priority (high first)</option>
+        </select>
+    </div>
+    <div class="col-md-1 d-grid">
+        <button type="submit" class="btn btn-outline-primary">Apply</button>
+    </div>
+</form>
+
+@if (!Model.Items.Any())
+{
+    <div class="alert alert-info">
+        No requests match your filters.
+        <a asp-action="Index">Clear filters</a>
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Reference</th>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Requester</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Model.Items)
+                {
+                    <tr>
+                        <td>@r.ReferenceCode</td>
+                        <td>@r.Title</td>
+                        <td>@r.CategoryName</td>
+                        <td>@r.RequesterName</td>
+                        <td><span class="badge @PriorityBadge(r.Priority)">@r.Priority</span></td>
+                        <td><span class="badge @StatusBadge(r.Status)">@r.Status</span></td>
+                        <td>@r.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <p class="text-muted">
+        Showing page @Model.CurrentPage of @Model.TotalPages (@Model.TotalCount request@(Model.TotalCount == 1 ? "" : "s"))
+    </p>
+
+    @if (Model.TotalPages > 1)
+    {
+        <nav>
+            <ul class="pagination">
+                <li class="page-item @(Model.CurrentPage <= 1 ? "disabled" : "")">
+                    <a class="page-link" asp-action="Index" asp-all-route-data="RouteFor(q, Model.CurrentPage - 1)">Previous</a>
+                </li>
+                @for (var p = 1; p <= Model.TotalPages; p++)
+                {
+                    <li class="page-item @(p == Model.CurrentPage ? "active" : "")">
+                        <a class="page-link" asp-action="Index" asp-all-route-data="RouteFor(q, p)">@p</a>
+                    </li>
+                }
+                <li class="page-item @(Model.CurrentPage >= Model.TotalPages ? "disabled" : "")">
+                    <a class="page-link" asp-action="Index" asp-all-route-data="RouteFor(q, Model.CurrentPage + 1)">Next</a>
+                </li>
+            </ul>
+        </nav>
+    }
+}

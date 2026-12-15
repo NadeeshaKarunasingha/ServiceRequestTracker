@@ -12,6 +12,13 @@ public class RequestsController : Controller
     public RequestsController(IServiceRequestService service) => _service = service;
 
     [HttpGet]
+    public async Task<IActionResult> Index([FromQuery] RequestQuery query)
+    {
+        var vm = await _service.GetListAsync(query);
+        return View(vm);
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Create()
     {
         var vm = new CreateRequestViewModel();
@@ -30,7 +37,7 @@ public class RequestsController : Controller
             if (result.Request != null)
             {
                 TempData["Success"] = $"Request {result.Request.ReferenceCode} was created.";
-                return RedirectToAction(nameof(Create));
+                return RedirectToAction(nameof(Index));
             }
 
             ModelState.AddModelError(result.Field ?? string.Empty, result.Error!);

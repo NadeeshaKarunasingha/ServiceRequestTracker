@@ -9,4 +9,5 @@ public interface IServiceRequestService
 {
     Task<List<Category>> GetCategoriesAsync();
     Task<CreateResult> CreateAsync(CreateRequestViewModel model);
+        Task<RequestListViewModel> GetListAsync(RequestQuery query);
 }
