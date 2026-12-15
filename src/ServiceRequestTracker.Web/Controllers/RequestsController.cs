@@ -19,6 +19,38 @@ public class RequestsController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> Details(int id)
+    {
+        var vm = await _service.GetDetailsAsync(id);
+        if (vm == null) return NotFound();
+        return View(vm);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangeStatus(int id, string? newStatus, string? note)
+    {
+        var result = await _service.ChangeStatusAsync(id, newStatus, note);
+
+        if (result.NotFound) return NotFound();
+
+        if (result.Success)
+        {
+            TempData["Success"] = "Status updated.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        ModelState.AddModelError(result.Field ?? string.Empty, result.Error!);
+
+        var vm = await _service.GetDetailsAsync(id);
+        if (vm == null) return NotFound();
+
+        vm.PendingStatus = newStatus;
+        vm.PendingNote = note;
+        return View("Details", vm);
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Create()
     {
         var vm = new CreateRequestViewModel();

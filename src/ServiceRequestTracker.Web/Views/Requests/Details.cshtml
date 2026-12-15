@@ -1,0 +1,120 @@
+@using ServiceRequestTracker.Web.ViewModels
+@model RequestDetailsViewModel
+
+@{
+    ViewData["Title"] = Model.ReferenceCode;
+}
+
+@functions {
+    string StatusBadge(string status) => status switch
+    {
+        "Open" => "bg-primary",
+        "In Progress" => "bg-warning text-dark",
+        "Resolved" => "bg-success",
+        _ => "bg-secondary"
+    };
+
+    string PriorityBadge(string priority) => priority switch
+    {
+        "High" => "bg-danger",
+        "Medium" => "bg-info text-dark",
+        _ => "bg-light text-dark border"
+    };
+}
+
+<div class="mb-3">
+    <a asp-action="Index">&larr; Back to requests</a>
+</div>
+
+@if (TempData["Success"] is string successMessage)
+{
+    <div class="alert alert-success">@successMessage</div>
+}
+
+<div class="d-flex align-items-center gap-2 mb-3">
+    <h1 class="mb-0">@Model.ReferenceCode</h1>
+    <span class="badge @StatusBadge(Model.Status) fs-6">@Model.Status</span>
+    <span class="badge @PriorityBadge(Model.Priority) fs-6">@Model.Priority</span>
+</div>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h4 class="card-title">@Model.Title</h4>
+        <p class="card-text" style="white-space: pre-wrap;">@Model.Description</p>
+        <hr />
+        <dl class="row mb-0">
+            <dt class="col-sm-3">Category</dt>
+            <dd class="col-sm-9">@Model.CategoryName</dd>
+            <dt class="col-sm-3">Requester</dt>
+            <dd class="col-sm-9">@Model.RequesterName (@Model.RequesterEmail)</dd>
+            <dt class="col-sm-3">Created</dt>
+            <dd class="col-sm-9">@Model.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</dd>
+            @if (Model.UpdatedAt.HasValue)
+            {
+                <dt class="col-sm-3">Last updated</dt>
+                <dd class="col-sm-9">@Model.UpdatedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</dd>
+            }
+        </dl>
+    </div>
+</div>
+
+<h4>Update status</h4>
+
+@if (Model.AllowedNextStatuses.Any())
+{
+    <form asp-action="ChangeStatus" asp-route-id="@Model.RequestId" method="post" class="col-md-8 mb-4">
+        @Html.ValidationSummary(true, "", new { @class = "text-danger" })
+
+        <div class="mb-3">
+            <label for="newStatus" class="form-label">New status</label>
+            <select id="newStatus" name="newStatus" class="form-select">
+                <option value="">-- Select a status --</option>
+                @foreach (var s in Model.AllowedNextStatuses)
+                {
+                    <option value="@s" selected="@(Model.PendingStatus == s)">@s</option>
+                }
+            </select>
+            @Html.ValidationMessage("newStatus", new { @class = "text-danger" })
+        </div>
+
+        <div class="mb-3">
+            <label for="note" class="form-label">Note <span class="text-muted">(required when moving to Resolved or Closed)</span></label>
+            <textarea id="note" name="note" class="form-control" rows="3">@Model.PendingNote</textarea>
+            @Html.ValidationMessage("note", new { @class = "text-danger" })
+        </div>
+
+        <button type="submit" class="btn btn-primary">Update status</button>
+    </form>
+}
+else
+{
+    <div class="alert alert-secondary">
+        This request is @Model.Status. No further changes are allowed.
+    </div>
+}
+
+<h4>Status history</h4>
+
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th>When</th>
+                <th>From</th>
+                <th>To</th>
+                <th>Note</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var h in Model.History)
+            {
+                <tr>
+                    <td>@h.ChangedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                    <td>@(h.OldStatus ?? "-")</td>
+                    <td><span class="badge @StatusBadge(h.NewStatus)">@h.NewStatus</span></td>
+                    <td>@h.Note</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

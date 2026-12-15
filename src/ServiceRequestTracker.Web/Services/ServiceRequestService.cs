@@ -11,6 +11,19 @@ public class ServiceRequestService : IServiceRequestService
     private const string DuplicateMessage =
         "An open request with this title already exists for this email address.";
 
+    // The workflow rules live in one place: current status -> statuses it may move to.
+    // Closed has no allowed targets, so it is a terminal state.
+    private static readonly Dictionary<string, string[]> AllowedTransitions = new()
+    {
+        ["Open"] = new[] { "In Progress", "Closed" },
+        ["In Progress"] = new[] { "Resolved", "Open" },
+        ["Resolved"] = new[] { "Closed", "In Progress" },
+        ["Closed"] = Array.Empty<string>()
+    };
+
+    // Moving to one of these statuses needs a note
+    private static readonly string[] NoteRequiredFor = { "Resolved", "Closed" };
+
     private readonly AppDbContext _db;
 
     public ServiceRequestService(AppDbContext db) => _db = db;
@@ -72,7 +85,7 @@ public class ServiceRequestService : IServiceRequestService
         return new CreateResult(request, null, null);
     }
 
-        public async Task<RequestListViewModel> GetListAsync(RequestQuery query)
+    public async Task<RequestListViewModel> GetListAsync(RequestQuery query)
     {
         const int pageSize = 10;
 
@@ -148,5 +161,94 @@ public class ServiceRequestService : IServiceRequestService
             PageSize = pageSize,
             CurrentPage = page
         };
+    }
+
+    public async Task<RequestDetailsViewModel?> GetDetailsAsync(int id)
+    {
+        var r = await _db.ServiceRequests
+            .AsNoTracking()
+            .Include(x => x.Category)
+            .Include(x => x.History)
+            .FirstOrDefaultAsync(x => x.RequestId == id);
+
+        if (r == null) return null;
+
+        return new RequestDetailsViewModel
+        {
+            RequestId = r.RequestId,
+            ReferenceCode = r.ReferenceCode,
+            RequesterName = r.RequesterName,
+            RequesterEmail = r.RequesterEmail,
+            CategoryName = r.Category!.Name,
+            Title = r.Title,
+            Description = r.Description,
+            Priority = r.Priority,
+            Status = r.Status,
+            CreatedAt = r.CreatedAt,
+            UpdatedAt = r.UpdatedAt,
+            History = r.History
+                .OrderByDescending(h => h.ChangedAt)
+                .ThenByDescending(h => h.HistoryId)
+                .Select(h => new HistoryItem
+                {
+                    OldStatus = h.OldStatus,
+                    NewStatus = h.NewStatus,
+                    Note = h.Note,
+                    ChangedAt = h.ChangedAt
+                })
+                .ToList(),
+            AllowedNextStatuses = AllowedTransitions.GetValueOrDefault(r.Status)?.ToList() ?? new List<string>()
+        };
+    }
+
+    public async Task<StatusChangeResult> ChangeStatusAsync(int id, string? newStatus, string? note)
+    {
+        var request = await _db.ServiceRequests.FirstOrDefaultAsync(r => r.RequestId == id);
+        if (request == null)
+            return new StatusChangeResult(false, null, null, NotFound: true);
+
+        var allowed = AllowedTransitions.GetValueOrDefault(request.Status) ?? Array.Empty<string>();
+
+        // Closed is terminal: nothing can be changed any more
+        if (allowed.Length == 0)
+            return new StatusChangeResult(false, string.Empty,
+                $"This request is {request.Status} and cannot be changed.");
+
+        if (string.IsNullOrWhiteSpace(newStatus))
+            return new StatusChangeResult(false, "newStatus", "Please select a new status.");
+
+        // Server-side check: hiding options in the UI is not enough, a request could be forged
+        if (!allowed.Contains(newStatus))
+            return new StatusChangeResult(false, "newStatus",
+                $"A request that is {request.Status} cannot be moved to {newStatus}.");
+
+        var cleanNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+
+        if (NoteRequiredFor.Contains(newStatus) && cleanNote == null)
+            return new StatusChangeResult(false, "note",
+                "A note is required when moving a request to Resolved or Closed.");
+
+        if (cleanNote is { Length: > 500 })
+            return new StatusChangeResult(false, "note", "Note cannot be longer than 500 characters.");
+
+        var oldStatus = request.Status;
+        var now = DateTime.UtcNow;
+
+        request.Status = newStatus;
+        request.UpdatedAt = now;
+
+        _db.StatusHistory.Add(new RequestStatusHistory
+        {
+            RequestId = id,
+            OldStatus = oldStatus,
+            NewStatus = newStatus,
+            Note = cleanNote,
+            ChangedAt = now
+        });
+
+        // One SaveChanges = one transaction: the status and its history row are saved together or not at all
+        await _db.SaveChangesAsync();
+
+        return new StatusChangeResult(true, null, null);
     }
 }

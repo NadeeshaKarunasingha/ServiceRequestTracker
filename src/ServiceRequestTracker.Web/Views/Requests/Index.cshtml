@@ -133,7 +133,7 @@ else
                 {
                     <tr>
                         <td>@r.ReferenceCode</td>
-                        <td>@r.Title</td>
+                        <td><a asp-action="Details" asp-route-id="@r.RequestId">@r.Title</a></td>
                         <td>@r.CategoryName</td>
                         <td>@r.RequesterName</td>
                         <td><span class="badge @PriorityBadge(r.Priority)">@r.Priority</span></td>
