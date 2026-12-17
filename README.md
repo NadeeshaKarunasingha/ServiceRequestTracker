@@ -51,7 +51,7 @@ The script also creates CHECK constraints (allowed priority and status values, m
 
 ### Prerequisites
 
-- [.NET SDK](https://dotnet.microsoft.com/download) (X.0)
+- [.NET SDK](https://dotnet.microsoft.com/download) (11.0)
 - SQL Server (this project was developed with SQL Server 2022 Express, instance `.\SQLEXPRESS`)
 - `sqlcmd` command-line tool
 - Git
@@ -112,15 +112,34 @@ A note is required when moving a request to Resolved or Closed.
 
 ### Technical decisions
 
-[Write 2 or 3 decisions in your own words. See the prompts below.]
+**Status rules live in one place.** I stored the allowed transitions in a single dictionary in the service
+instead of scattering `if` checks around, so the workflow is easy to read and change. The page only offers the
+valid next statuses, but the service checks them again on the server, because a form can be edited in the
+browser and hiding options is not enough. Closed has no allowed targets, so it becomes a final state without
+any extra code.
+
+**The duplicate check runs in two places.** The service checks for an open request with the same email and
+title first, which lets me show a clear message on the form. That check alone is not safe: two identical
+requests sent at the same moment can both pass it. So the database also has a unique filtered index on
+(email, title) for Open and In Progress requests, and the service turns that index error into the same message.
+
+**Filtering, sorting and paging happen in the database.** The list builds one query with optional `Where`
+conditions and uses `Skip`/`Take`, so SQL Server returns only the 10 rows of the current page plus a count.
+Loading every request into memory and filtering in C# would work with 12 rows but get slower as data grows.
 
 ### A bug I ran into
 
 **EF Core: "entity type requires a primary key".**
 EF Core threw this error because my key columns (`RequestId`, `HistoryId`) don't follow the default `Id` / `<ClassName>Id` naming convention. I fixed it by configuring `HasKey` explicitly in `OnModelCreating`.
 
-[Optionally add the `sqlcmd` `-I` flag problem from the Setup section here as a second challenge.]
+**`sqlcmd` failing with a QUOTED_IDENTIFIER error.**
+When I first ran the schema script, `CREATE TABLE` failed because `sqlcmd` runs with `QUOTED_IDENTIFIER OFF` by default, and my table has a computed column and a filtered index which need it ON. Adding the `-I` flag fixed it, and I documented it in the setup steps.
 
 ### What I would improve with more time
 
-[Write 2 or 3 points in your own words. See the prompts below.]
+- **Authentication and roles.** Right now anyone can change a status. With more time I would add login, so
+  requesters can only create and view their own requests and only staff can change statuses.
+- **Unit tests.** The transition rules and the duplicate check are the core business logic, so I would cover
+  them with automated tests instead of only testing them by hand.
+- **Concurrency check.** If two staff members change the same request at the same time, the last save wins
+  and the other change is lost silently. I would add a row version column so the second save is rejected.
