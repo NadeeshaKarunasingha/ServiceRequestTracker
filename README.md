@@ -125,9 +125,9 @@ requests sent at the same moment can both pass it. So the database also has a un
 
 **Filtering, sorting and paging happen in the database.** The list builds one query with optional `Where`
 conditions and uses `Skip`/`Take`, so SQL Server returns only the 10 rows of the current page plus a count.
-Loading every request into memory and filtering in C# would work with 12 rows but get slower as data grows.
+Loading every request into memory and filtering in C# would work with a small amount of sample data, but it would get slower as the data grows.
 
-### A bug I ran into
+### Bugs I ran into
 
 **EF Core: "entity type requires a primary key".**
 EF Core threw this error because my key columns (`RequestId`, `HistoryId`) don't follow the default `Id` / `<ClassName>Id` naming convention. I fixed it by configuring `HasKey` explicitly in `OnModelCreating`.
